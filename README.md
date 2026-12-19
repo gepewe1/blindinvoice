@@ -24,8 +24,9 @@ decrypted. Only the SME may decrypt the winning advance and funder.
   block 149398586, verified on-chain (4,353 B runtime code).
   Explorer: https://testnet.bscscan.com/address/0xe8897319c0f8f874756c6778dd9981c34ebd8956
 - Video (76s): https://youtu.be/xzXcaSTKr-E
+- X post: https://x.com/nihilisrealis/status/2134298652034388123
 - Remaining: in-browser encryption via `@fhevm/sdk`,
-  X thread, submit by 15 Jan ~21:00 WIB.
+  submit by 15 Jan ~21:00 WIB.
 
 ## Run
 `npm install && node compile.mjs` — compiles the contract with solc-js.
