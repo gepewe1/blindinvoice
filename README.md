@@ -14,8 +14,22 @@ decrypted. Only the SME may decrypt the winning advance and funder.
 ## Status (19 Dec 2026, pulled forward from 8 Jan)
 - Spike GO: `contracts/BlindInvoice.sol` compiles clean against
   `@fhevm/solidity@0.14.9` (`ZamaBscConfig`, chain 97), bytecode 4,996 B.
-- Frontend: static three-role demo (SME / funder / public observer),
-  local simulation; live contract deployed (below).
+- Frontend: static three-role page (SME / funder / public observer).
+  **Demo mode** (default, clearly labelled) is a local simulation.
+  **Live mode** (19 Dec 2026): real in-browser FHE encryption via
+  `@zama-fhe/sdk@3.9.2` (`bscTestnet` preset, chain 97, shared Zama
+  testnet relayer, no API key) — connect a wallet, the reserve/bid is
+  encrypted as `euint64` in the browser (`sdk.encrypt`) and sent to
+  `listInvoice`/`submitBid` on the deployed contract. The SDK bundle
+  (`frontend/bundle.js`, ~6 MB, built by `npm run build:frontend`) is
+  lazy-loaded only on first live use; any wallet/relayer failure falls
+  back to demo with the error shown. First live encryption fetches the
+  ~50 MB FHE public key + WASM and can take minutes.
+  Verified 19 Dec: Node smoke (`npm run smoke:encrypt`, throwaway
+  account, no tx) returned a valid handle + 230-byte input proof from
+  the BSC-testnet relayer in ~69 s; unit tests 5/5; local serve OK.
+  Not yet verified: a full in-browser wallet tx (needs a human wallet
+  with tBNB) — that is the remaining live check.
 - Registered on HackQuest 19 Dec 2026 ($0, no fee/students/country restriction
   found live). Demo: https://gepewe1.github.io/blindinvoice/
 - **Deployed BSC testnet (chain 97), 19 Dec 2026:**
@@ -26,9 +40,11 @@ decrypted. Only the SME may decrypt the winning advance and funder.
 - Demo video (76s): https://youtu.be/NPPrOaV0Aq4
 - Pitch video (72s): https://youtu.be/6Yd6_O9T6u0
 - X post: https://x.com/nihilisrealis/status/2134298652034388123
-- Remaining: in-browser encryption via `@fhevm/sdk`,
-  submit by 15 Jan ~21:00 WIB.
+- Remaining: human-wallet live tx check, submit by 15 Jan ~21:00 WIB.
 
 ## Run
 `npm install && node compile.mjs` — compiles the contract with solc-js.
-Open `frontend/index.html` for the demo.
+`npm run build:frontend` — rebuild `frontend/bundle.js` (Zama SDK live mode).
+`npm test` — unit tests. `npm run smoke:encrypt` — real relayer encryption
+smoke test (no tx, no spend). Serve the repo root statically and open
+`frontend/` for demo + live modes.

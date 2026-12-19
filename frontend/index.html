@@ -3,38 +3,119 @@
 <title>BlindInvoice — sealed-bid invoice financing</title>
 <style>body{font-family:system-ui;background:#0b1020;color:#e8ecf8;margin:0;padding:2rem}main{max-width:880px;margin:auto}
 .card{background:#151b33;border:1px solid #2a3358;border-radius:14px;padding:1.2rem;margin:1rem 0}
-button{background:#f0b90b;border:0;padding:.6rem 1rem;border-radius:8px;font-weight:700;cursor:pointer}
+button{background:#f0b90b;border:0;padding:.6rem 1rem;border-radius:8px;font-weight:700;cursor:pointer;margin:.2rem .2rem .2rem 0}
+button.live{background:#2a3358;color:#e8ecf8;border:1px solid #f0b90b}
+button:disabled{opacity:.5;cursor:wait}
 input{background:#0b1020;color:#fff;border:1px solid #2a3358;border-radius:8px;padding:.55rem;width:12rem}
-.mono{font-family:ui-monospace,monospace;word-break:break-all}.muted{color:#9aa6c7}</style></head>
+.mono{font-family:ui-monospace,monospace;word-break:break-all}.muted{color:#9aa6c7}
+a{color:#f0b90b}.badge{display:inline-block;border:1px solid #f0b90b;border-radius:99px;padding:.1rem .6rem;font-size:.85em}</style></head>
 <body><main>
 <h1>BlindInvoice</h1>
 <p>Sealed-bid invoice financing on <b>Zama FHE, BSC testnet</b>. The reserve and every
 bid stay encrypted; the contract homomorphically tracks the best bid that clears the
 reserve. Losing bids are <b>never decrypted</b>.</p>
 
+<div class="card"><h2>Mode</h2>
+<p><span class="badge" id="modeBadge">DEMO mode</span>
+<span class="muted">Demo = local simulation, no wallet, nothing leaves this page.
+Live = real in-browser FHE encryption via the Zama SDK
+(<span class="mono">@zama-fhe/sdk</span>, bscTestnet preset) and a wallet
+transaction on BSC testnet (chain 97, testnet tBNB only). First live
+encryption downloads the ~50&nbsp;MB FHE public key + WASM and can take
+minutes; if the wallet/relayer is unavailable the page falls back to demo.</span></p>
+<button class="live" id="connectBtn" onclick="connect()">Connect wallet (BSC testnet)</button>
+<span class="mono" id="walletStatus">not connected</span></div>
+
 <div class="card"><h2>SME — list a receivable</h2>
-<label>Encrypted reserve (micro-USDT) <input id="reserve" type="number" value="800000000"></label>
-<button onclick="demo('list')">List invoice (demo)</button></div>
+<label>Reserve (micro-USDT) <input id="reserve" type="number" value="800000000"></label>
+<label>Invoice ref <input id="invoiceRef" type="text" value="INV-2026-001"></label>
+<label>Bidding seconds <input id="biddingSeconds" type="number" value="86400"></label><br>
+<button onclick="demo('list')">List invoice (demo)</button>
+<button class="live" onclick="liveList(this)">Encrypt reserve &amp; list (live)</button></div>
 
 <div class="card"><h2>Funder — submit encrypted advance</h2>
-<label>Encrypted bid (micro-USDT) <input id="bid" type="number" value="850000000"></label>
-<button onclick="demo('bid')">Submit bid (demo)</button></div>
+<label>Bid (micro-USDT) <input id="bid" type="number" value="850000000"></label>
+<label>Invoice id <input id="invoiceId" type="number" value="0"></label><br>
+<button onclick="demo('bid')">Submit bid (demo)</button>
+<button class="live" onclick="liveBid(this)">Encrypt bid &amp; submit (live)</button></div>
 
 <div class="card"><h2>Public observer — what the chain sees</h2>
 <p class="mono" id="observer">invoiceHash: 0x… · reserve: ciphertext handle · bids: ciphertext handles · amounts: never visible</p>
 <p class="muted" id="status">Demo mode: local simulation of the encrypted state machine.
 Live contract on BSC testnet (chain 97):
 <a href="https://testnet.bscscan.com/address/0xe8897319c0f8f874756c6778dd9981c34ebd8956">0xe8897319c0f8f874756c6778dd9981c34ebd8956</a>
-(tx 0x29ba02f8…c0e1). In-browser encryption via @fhevm/sdk is next.</p></div>
+(tx 0x29ba02f8…c0e1).</p></div>
+
 <script>
-let bids=0;
+let bids = 0;
 function demo(kind){
   if(kind==='bid') bids++;
   document.getElementById('observer').textContent =
     'invoiceHash: 0x9f2c… · reserve: euint64 handle · bids: '+bids+
     ' × euint64 handle · bestBid: euint64 handle · amounts: never visible';
-  document.getElementById('status').textContent =
-    kind==='list' ? 'Invoice listed with encrypted reserve (demo).'
-                  : 'Encrypted bid #'+bids+' submitted; win/lose is branchless on-chain (demo).';
+  setStatus(kind==='list' ? 'DEMO: invoice listed with encrypted reserve (simulation only).'
+                          : 'DEMO: encrypted bid #'+bids+' submitted; win/lose is branchless on-chain (simulation only).');
+}
+function setStatus(msg){ document.getElementById('status').textContent = msg; }
+function parseAmount(id){
+  const s = document.getElementById(id).value.trim();
+  if(!/^\d+$/.test(s) || BigInt(s) <= 0n) throw new Error('amount must be a positive whole number of micro-USDT');
+  return BigInt(s);
+}
+// The live bundle (~6 MB: Zama SDK + viem + TFHE WASM) is fetched only on
+// first live use so the demo page stays instant.
+let liveMod = null, connected = null;
+async function loadLive(){
+  if(!liveMod){
+    setStatus('LIVE: loading Zama SDK bundle…');
+    liveMod = await import('./bundle.js');
+  }
+  if(!connected){
+    connected = await liveMod.connectWallet();
+    document.getElementById('walletStatus').textContent = connected + ' · chain 97';
+    document.getElementById('modeBadge').textContent = 'LIVE mode (BSC testnet)';
+  }
+  return liveMod;
+}
+async function connect(){
+  try { await loadLive(); setStatus('LIVE: wallet connected on BSC testnet. Encrypt a reserve or a bid.'); }
+  catch(e){ fallback(e); }
+}
+function fallback(e){
+  connected = null;
+  document.getElementById('modeBadge').textContent = 'DEMO mode (live unavailable)';
+  setStatus('LIVE unavailable: ' + (e && e.message ? e.message : e) +
+            ' — demo mode above still works; nothing was sent on-chain.');
+}
+async function liveList(btn){
+  btn.disabled = true;
+  try {
+    const live = await loadLive();
+    const r = await live.listInvoiceLive({
+      reserve: parseAmount('reserve'),
+      invoiceRef: document.getElementById('invoiceRef').value,
+      biddingSeconds: document.getElementById('biddingSeconds').value || 86400,
+      onStage: m => setStatus('LIVE: ' + m),
+    });
+    document.getElementById('observer').textContent =
+      'reserve handle: ' + r.handle + ' · amounts: never visible';
+    setStatus('LIVE: invoice listed, tx ' + r.hash + ' (' + r.status + '). ' +
+              'https://testnet.bscscan.com/tx/' + r.hash);
+  } catch(e){ fallback(e); } finally { btn.disabled = false; }
+}
+async function liveBid(btn){
+  btn.disabled = true;
+  try {
+    const live = await loadLive();
+    const r = await live.submitBidLive({
+      invoiceId: document.getElementById('invoiceId').value || 0,
+      bid: parseAmount('bid'),
+      onStage: m => setStatus('LIVE: ' + m),
+    });
+    document.getElementById('observer').textContent =
+      'bid handle: ' + r.handle + ' · bestBid: euint64 handle · amounts: never visible';
+    setStatus('LIVE: encrypted bid submitted, tx ' + r.hash + ' (' + r.status + '). ' +
+              'https://testnet.bscscan.com/tx/' + r.hash);
+  } catch(e){ fallback(e); } finally { btn.disabled = false; }
 }
 </script></main></body></html>
