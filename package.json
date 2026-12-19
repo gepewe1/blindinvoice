@@ -12,5 +12,8 @@
   "dependencies": {
     "@fhevm/solidity": "^0.14.9",
     "solc": "^0.8.27"
+  },
+  "devDependencies": {
+    "viem": "^2.58.14"
   }
 }
