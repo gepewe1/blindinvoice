@@ -23,7 +23,8 @@ decrypted. Only the SME may decrypt the winning advance and funder.
   tx `0x29ba02f8c24d98b3e032c969d23425cfaabb642a8b57638d5ebc0ba35524c0e1`,
   block 149398586, verified on-chain (4,353 B runtime code).
   Explorer: https://testnet.bscscan.com/address/0xe8897319c0f8f874756c6778dd9981c34ebd8956
-- Video (76s): https://youtu.be/xzXcaSTKr-E
+- Demo video (76s): https://youtu.be/NPPrOaV0Aq4
+- Pitch video (72s): https://youtu.be/6Yd6_O9T6u0
 - X post: https://x.com/nihilisrealis/status/2134298652034388123
 - Remaining: in-browser encryption via `@fhevm/sdk`,
   submit by 15 Jan ~21:00 WIB.
