@@ -15,11 +15,16 @@ decrypted. Only the SME may decrypt the winning advance and funder.
 - Spike GO: `contracts/BlindInvoice.sol` compiles clean against
   `@fhevm/solidity@0.14.9` (`ZamaBscConfig`, chain 97), bytecode 4,996 B.
 - Frontend: static three-role demo (SME / funder / public observer),
-  local simulation until testnet deploy.
+  local simulation; live contract deployed (below).
 - Registered on HackQuest 19 Dec 2026 ($0, no fee/students/country restriction
   found live). Demo: https://gepewe1.github.io/blindinvoice/
-- Remaining: tBNB faucet, BSC testnet deploy, in-browser encryption via
-  `@fhevm/sdk`, 3-min video, X thread, submit by 15 Jan ~21:00 WIB.
+- **Deployed BSC testnet (chain 97), 19 Dec 2026:**
+  contract `0xe8897319c0f8f874756c6778dd9981c34ebd8956`,
+  tx `0x29ba02f8c24d98b3e032c969d23425cfaabb642a8b57638d5ebc0ba35524c0e1`,
+  block 149398586, verified on-chain (4,353 B runtime code).
+  Explorer: https://testnet.bscscan.com/address/0xe8897319c0f8f874756c6778dd9981c34ebd8956
+- Remaining: in-browser encryption via `@fhevm/sdk`, 3-min video,
+  X thread, submit by 15 Jan ~21:00 WIB.
 
 ## Run
 `npm install && node compile.mjs` — compiles the contract with solc-js.
