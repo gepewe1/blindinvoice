@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BlindInvoice — sealed-bid invoice financing</title>
+<style>body{font-family:system-ui;background:#0b1020;color:#e8ecf8;margin:0;padding:2rem}main{max-width:880px;margin:auto}
+.card{background:#151b33;border:1px solid #2a3358;border-radius:14px;padding:1.2rem;margin:1rem 0}
+button{background:#f0b90b;border:0;padding:.6rem 1rem;border-radius:8px;font-weight:700;cursor:pointer}
+input{background:#0b1020;color:#fff;border:1px solid #2a3358;border-radius:8px;padding:.55rem;width:12rem}
+.mono{font-family:ui-monospace,monospace;word-break:break-all}.muted{color:#9aa6c7}</style></head>
+<body><main>
+<h1>BlindInvoice</h1>
+<p>Sealed-bid invoice financing on <b>Zama FHE, BSC testnet</b>. The reserve and every
+bid stay encrypted; the contract homomorphically tracks the best bid that clears the
+reserve. Losing bids are <b>never decrypted</b>.</p>
+
+<div class="card"><h2>SME — list a receivable</h2>
+<label>Encrypted reserve (micro-USDT) <input id="reserve" type="number" value="800000000"></label>
+<button onclick="demo('list')">List invoice (demo)</button></div>
+
+<div class="card"><h2>Funder — submit encrypted advance</h2>
+<label>Encrypted bid (micro-USDT) <input id="bid" type="number" value="850000000"></label>
+<button onclick="demo('bid')">Submit bid (demo)</button></div>
+
+<div class="card"><h2>Public observer — what the chain sees</h2>
+<p class="mono" id="observer">invoiceHash: 0x… · reserve: ciphertext handle · bids: ciphertext handles · amounts: never visible</p>
+<p class="muted" id="status">Demo mode: local simulation of the encrypted state machine.
+Live mode encrypts inputs in-browser via @fhevm/sdk (bscTestnet preset) and calls
+BlindInvoice on BSC testnet once deployed.</p></div>
+<script>
+let bids=0;
+function demo(kind){
+  if(kind==='bid') bids++;
+  document.getElementById('observer').textContent =
+    'invoiceHash: 0x9f2c… · reserve: euint64 handle · bids: '+bids+
+    ' × euint64 handle · bestBid: euint64 handle · amounts: never visible';
+  document.getElementById('status').textContent =
+    kind==='list' ? 'Invoice listed with encrypted reserve (demo).'
+                  : 'Encrypted bid #'+bids+' submitted; win/lose is branchless on-chain (demo).';
+}
+</script></main></body></html>
