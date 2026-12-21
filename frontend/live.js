@@ -18,7 +18,10 @@ import {
   keccak256,
   toBytes,
 } from "viem";
-import { CONTRACT, CHAIN_ID, CHAIN_ID_HEX, BSC_TESTNET_PARAMS, isHandle, isProof } from "./lib.js";
+import {
+  CONTRACT, CHAIN_ID, CHAIN_ID_HEX, BSC_TESTNET_PARAMS, isHandle, isProof,
+  isZeroHandle, normalizeInvoice, invoiceActions, interpretReveal,
+} from "./lib.js";
 
 const chain = defineChain({
   id: CHAIN_ID,
@@ -51,6 +54,28 @@ const ABI = [
   {
     type: "function", name: "invoiceCount", stateMutability: "view",
     inputs: [], outputs: [{ name: "", type: "uint256" }],
+  },
+  {
+    type: "function", name: "close", stateMutability: "nonpayable",
+    inputs: [{ name: "id", type: "uint256" }],
+    outputs: [],
+  },
+  {
+    // Public getter: sme/deadline/bidCount/closed are plaintext, reserve /
+    // bestBid / bestFunder come back as ciphertext handles (bytes32).
+    type: "function", name: "invoices", stateMutability: "view",
+    inputs: [{ name: "", type: "uint256" }],
+    outputs: [
+      { name: "sme", type: "address" },
+      { name: "invoiceHash", type: "bytes32" },
+      { name: "reserve", type: "bytes32" },
+      { name: "bestBid", type: "bytes32" },
+      { name: "bestFunder", type: "bytes32" },
+      { name: "bidCount", type: "uint8" },
+      { name: "deadline", type: "uint64" },
+      { name: "closed", type: "bool" },
+      { name: "hasWinner", type: "bool" },
+    ],
   },
 ];
 
@@ -143,7 +168,94 @@ export async function submitBidLive({ invoiceId, bid, onStage }) {
   return { handle, inputProof, hash, status: receipt.status };
 }
 
-export async function invoiceCountLive() {
+function ensurePublicClient() {
   if (!publicClient) publicClient = createPublicClient({ chain, transport: http() });
-  return publicClient.readContract({ address: CONTRACT, abi: ABI, functionName: "invoiceCount" });
+  return publicClient;
+}
+
+export async function invoiceCountLive() {
+  return ensurePublicClient().readContract({
+    address: CONTRACT, abi: ABI, functionName: "invoiceCount",
+  });
+}
+
+/**
+ * Read one invoice's public state. No wallet needed: amounts stay ciphertext
+ * handles, only sme/bidCount/deadline/closed are plaintext on-chain.
+ * Throws "invoice not found" for ids >= invoiceCount (the getter would
+ * revert on-chain; the count check gives a clearer message).
+ */
+export async function readInvoiceLive(invoiceId) {
+  const id = BigInt(invoiceId);
+  const count = await invoiceCountLive();
+  if (id >= count) {
+    throw new Error(`invoice ${id} not found on-chain (${count} invoice(s) listed)`);
+  }
+  const raw = await ensurePublicClient().readContract({
+    address: CONTRACT, abi: ABI, functionName: "invoices", args: [id],
+  });
+  return { id, ...normalizeInvoice(raw) };
+}
+
+/**
+ * Close bidding. Contract: anyone after the deadline, the SME any time,
+ * exactly once. close() is also what grants the SME ACL to decrypt
+ * bestBid/bestFunder, so reveal only works after this tx confirms.
+ */
+export async function closeInvoiceLive({ invoiceId, onStage }) {
+  requireReady();
+  const inv = await readInvoiceLive(invoiceId);
+  const now = Math.floor(Date.now() / 1000);
+  const actions = invoiceActions(inv, account, now);
+  if (!actions.canClose) throw new Error(`cannot close invoice ${inv.id}: ${actions.closeReason}`);
+  onStage?.(
+    `closing invoice ${inv.id} (${inv.bidCount} encrypted bid(s)) — confirm the tx in your wallet…`,
+  );
+  const hash = await walletClient.writeContract({
+    address: CONTRACT, abi: ABI, functionName: "close", args: [inv.id],
+  });
+  onStage?.(`close tx sent: ${hash} — waiting for confirmation…`);
+  const receipt = await publicClient.waitForTransactionReceipt({ hash });
+  if (receipt.status !== "success") throw new Error(`close tx reverted: ${hash}`);
+  const after = await readInvoiceLive(inv.id);
+  return { hash, status: receipt.status, invoice: after };
+}
+
+/**
+ * SME-only reveal: user-decrypt the winning advance (euint64) and funder
+ * (eaddress) via the Zama SDK. Flow: read handles -> check closed + caller
+ * is the SME (the only ACL holder) -> sign the EIP-712 decryption permit
+ * (sdk.permits.grantPermit, no gas, idempotent) -> sdk.decryption
+ * .decryptValues through the testnet relayer. Losing bids and the reserve
+ * are never decrypted. A zero amount / zero funder means no bid cleared
+ * the reserve — reported as such, not as an error.
+ */
+export async function revealWinnerLive({ invoiceId, onStage }) {
+  requireReady();
+  const inv = await readInvoiceLive(invoiceId);
+  const now = Math.floor(Date.now() / 1000);
+  const actions = invoiceActions(inv, account, now);
+  if (!actions.canReveal) {
+    throw new Error(`cannot reveal invoice ${inv.id}: ${actions.revealReason}`);
+  }
+  const inputs = [];
+  if (!isZeroHandle(inv.bestBidHandle)) {
+    inputs.push({ encryptedValue: inv.bestBidHandle, contractAddress: CONTRACT });
+  }
+  if (!isZeroHandle(inv.bestFunderHandle)) {
+    inputs.push({ encryptedValue: inv.bestFunderHandle, contractAddress: CONTRACT });
+  }
+  let clear = {};
+  if (inputs.length > 0) {
+    onStage?.("sign the EIP-712 decryption permit in your wallet (no gas, SME only)…");
+    await sdk.permits.grantPermit([CONTRACT]);
+    onStage?.("permit signed — user-decrypting winning advance + funder via the Zama relayer…");
+    clear = await sdk.decryption.decryptValues(inputs);
+  }
+  const result = interpretReveal({
+    bidCount: inv.bidCount,
+    bestBidClear: clear[inv.bestBidHandle],
+    bestFunderClear: clear[inv.bestFunderHandle],
+  });
+  return { invoice: inv, ...result };
 }

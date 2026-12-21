@@ -11,7 +11,7 @@ that clears the reserve (`FHE.ge` + `FHE.gt` + `FHE.select`, branchless so
 observers cannot tell whether a bid cleared). Losing bids are never
 decrypted. Only the SME may decrypt the winning advance and funder.
 
-## Status (19 Dec 2026, pulled forward from 8 Jan)
+## Status (21 Dec 2026, pulled forward from 8 Jan)
 - Spike GO: `contracts/BlindInvoice.sol` compiles clean against
   `@fhevm/solidity@0.14.9` (`ZamaBscConfig`, chain 97), bytecode 4,996 B.
 - Frontend: static three-role page (SME / funder / public observer).
@@ -20,16 +20,26 @@ decrypted. Only the SME may decrypt the winning advance and funder.
   `@zama-fhe/sdk@3.9.2` (`bscTestnet` preset, chain 97, shared Zama
   testnet relayer, no API key) — connect a wallet, the reserve/bid is
   encrypted as `euint64` in the browser (`sdk.encrypt`) and sent to
-  `listInvoice`/`submitBid` on the deployed contract. The SDK bundle
+  `listInvoice`/`submitBid` on the deployed contract. **Close + SME
+  reveal (21 Dec 2026):** read public invoice state (no wallet), `close()`
+  the auction (SME any time, anyone after deadline), then the SME signs an
+  EIP-712 decryption permit (`sdk.permits.grantPermit`, no gas) and
+  user-decrypts the winning advance + funder (`sdk.decryption
+  .decryptValues`); pre-flight checks mirror the contract's deadline/ACL
+  rules and a zero result is reported as "no bid cleared the reserve".
+  Settlement/escrow is **not** on-chain yet — reveal is the end of the
+  current flow. The SDK bundle
   (`frontend/bundle.js`, ~6 MB, built by `npm run build:frontend`) is
   lazy-loaded only on first live use; any wallet/relayer failure falls
   back to demo with the error shown. First live encryption fetches the
   ~50 MB FHE public key + WASM and can take minutes.
   Verified 19 Dec: Node smoke (`npm run smoke:encrypt`, throwaway
   account, no tx) returned a valid handle + 230-byte input proof from
-  the BSC-testnet relayer in ~69 s; unit tests 5/5; local serve OK.
-  Not yet verified: a full in-browser wallet tx (needs a human wallet
-  with tBNB) — that is the remaining live check.
+  the BSC-testnet relayer in ~69 s; unit tests 11/11 (21 Dec, incl.
+  close/ACL rules + reveal interpretation); local serve OK.
+  Not yet verified: a full in-browser wallet tx — list → bid → close →
+  decrypt (needs a human wallet with tBNB) — that is the remaining
+  live check.
 - Registered on HackQuest 19 Dec 2026 ($0, no fee/students/country restriction
   found live). Demo: https://gepewe1.github.io/blindinvoice/
 - **Deployed BSC testnet (chain 97), 19 Dec 2026:**

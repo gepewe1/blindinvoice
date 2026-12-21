@@ -39,6 +39,20 @@ minutes; if the wallet/relayer is unavailable the page falls back to demo.</span
 <button onclick="demo('bid')">Submit bid (demo)</button>
 <button class="live" onclick="liveBid(this)">Encrypt bid &amp; submit (live)</button></div>
 
+<div class="card"><h2>SME — close bidding &amp; reveal winner</h2>
+<p class="muted">Close ends bidding (SME any time, anyone after the deadline) and is
+what grants the SME — and only the SME — decrypt access to the winning advance
+and funder. Reveal signs an EIP-712 decryption permit (no gas) and user-decrypts
+via the Zama relayer. Losing bids and the reserve are never decrypted; a zero
+result means no bid cleared the encrypted reserve. Settlement is not on-chain
+yet — reveal tells the SME who won and for how much.</p>
+<label>Invoice id <input id="closeInvoiceId" type="number" value="0"></label><br>
+<button onclick="demoClose()">Close &amp; reveal (demo)</button>
+<button class="live" onclick="liveReadStatus(this)">Read invoice status (live, no wallet)</button>
+<button class="live" onclick="liveClose(this)">Close invoice (live)</button>
+<button class="live" onclick="liveReveal(this)">Decrypt winner — SME only (live)</button>
+<p class="mono" id="reveal">winner: not revealed yet</p></div>
+
 <div class="card"><h2>Public observer — what the chain sees</h2>
 <p class="mono" id="observer">invoiceHash: 0x… · reserve: ciphertext handle · bids: ciphertext handles · amounts: never visible</p>
 <p class="muted" id="status">Demo mode: local simulation of the encrypted state machine.
@@ -47,14 +61,33 @@ Live contract on BSC testnet (chain 97):
 (tx 0x29ba02f8…c0e1).</p></div>
 
 <script>
-let bids = 0;
+// Demo state is plaintext in this page only — it simulates the encrypted
+// state machine, it is NOT FHE. Live mode below does the real thing.
+let bids = 0, demoReserve = null, demoBest = 0n, demoClosed = false;
 function demo(kind){
-  if(kind==='bid') bids++;
+  if(kind==='list'){
+    demoReserve = parseAmount('reserve'); bids = 0; demoBest = 0n; demoClosed = false;
+    document.getElementById('reveal').textContent = 'winner: not revealed yet';
+  } else {
+    if(demoClosed){ setStatus('DEMO: bidding already closed (simulation only).'); return; }
+    bids++;
+    const bid = parseAmount('bid');
+    // Same rule as the contract: wins iff bid >= reserve AND bid > best.
+    if(demoReserve !== null && bid >= demoReserve && bid > demoBest) demoBest = bid;
+  }
   document.getElementById('observer').textContent =
     'invoiceHash: 0x9f2c… · reserve: euint64 handle · bids: '+bids+
     ' × euint64 handle · bestBid: euint64 handle · amounts: never visible';
   setStatus(kind==='list' ? 'DEMO: invoice listed with encrypted reserve (simulation only).'
                           : 'DEMO: encrypted bid #'+bids+' submitted; win/lose is branchless on-chain (simulation only).');
+}
+function demoClose(){
+  if(demoReserve === null){ setStatus('DEMO: list an invoice first (simulation only).'); return; }
+  demoClosed = true;
+  document.getElementById('reveal').textContent = demoBest > 0n
+    ? 'DEMO winner: advance ' + demoBest + ' micro-USDT (simulation only — live reveal decrypts the real euint64/eaddress for the SME)'
+    : 'DEMO winner: none — no bid cleared the reserve (simulation only)';
+  setStatus('DEMO: closed + revealed to the SME only; losing bids stay encrypted (simulation only).');
 }
 function setStatus(msg){ document.getElementById('status').textContent = msg; }
 function parseAmount(id){
@@ -65,11 +98,15 @@ function parseAmount(id){
 // The live bundle (~6 MB: Zama SDK + viem + TFHE WASM) is fetched only on
 // first live use so the demo page stays instant.
 let liveMod = null, connected = null;
-async function loadLive(){
+async function loadModule(){
   if(!liveMod){
     setStatus('LIVE: loading Zama SDK bundle…');
     liveMod = await import('./bundle.js');
   }
+  return liveMod;
+}
+async function loadLive(){
+  await loadModule();
   if(!connected){
     connected = await liveMod.connectWallet();
     document.getElementById('walletStatus').textContent = connected + ' · chain 97';
@@ -117,5 +154,55 @@ async function liveBid(btn){
     setStatus('LIVE: encrypted bid submitted, tx ' + r.hash + ' (' + r.status + '). ' +
               'https://testnet.bscscan.com/tx/' + r.hash);
   } catch(e){ fallback(e); } finally { btn.disabled = false; }
+}
+// Close/reveal errors keep the LIVE badge (a close tx may already be sent);
+// the message says exactly what failed instead of claiming demo fallback.
+function liveError(e){
+  setStatus('LIVE error: ' + (e && e.message ? e.message : e) +
+            ' — check the invoice status / explorer before retrying.');
+}
+function describeInvoice(inv){
+  return 'invoice ' + inv.id + ' · SME ' + inv.sme + ' · bids ' + inv.bidCount +
+    ' · deadline ' + new Date(Number(inv.deadline) * 1000).toISOString() +
+    ' · ' + (inv.closed ? 'CLOSED' : 'open') +
+    ' · bestBid handle ' + inv.bestBidHandle +
+    ' · bestFunder handle ' + inv.bestFunderHandle + ' · amounts: ciphertext';
+}
+async function liveReadStatus(btn){
+  btn.disabled = true;
+  try {
+    const live = await loadModule(); // read-only: no wallet needed
+    const inv = await live.readInvoiceLive(document.getElementById('closeInvoiceId').value || 0);
+    document.getElementById('observer').textContent = describeInvoice(inv);
+    setStatus('LIVE: public on-chain state read (no wallet, no decryption).');
+  } catch(e){ liveError(e); } finally { btn.disabled = false; }
+}
+async function liveClose(btn){
+  btn.disabled = true;
+  try {
+    const live = await loadLive();
+    const r = await live.closeInvoiceLive({
+      invoiceId: document.getElementById('closeInvoiceId').value || 0,
+      onStage: m => setStatus('LIVE: ' + m),
+    });
+    document.getElementById('observer').textContent = describeInvoice(r.invoice);
+    setStatus('LIVE: invoice closed, tx ' + r.hash + ' (' + r.status + '). ' +
+              'https://testnet.bscscan.com/tx/' + r.hash +
+              ' — SME can now decrypt the winner.');
+  } catch(e){ liveError(e); } finally { btn.disabled = false; }
+}
+async function liveReveal(btn){
+  btn.disabled = true;
+  try {
+    const live = await loadLive();
+    const r = await live.revealWinnerLive({
+      invoiceId: document.getElementById('closeInvoiceId').value || 0,
+      onStage: m => setStatus('LIVE: ' + m),
+    });
+    document.getElementById('observer').textContent = describeInvoice(r.invoice);
+    document.getElementById('reveal').textContent =
+      'LIVE winner (decrypted for SME only): ' + r.summary;
+    setStatus('LIVE: reveal complete — losing bids and the reserve were never decrypted.');
+  } catch(e){ liveError(e); } finally { btn.disabled = false; }
 }
 </script></main></body></html>
